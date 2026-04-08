@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Word Embedding Arithmetic</title>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+KR:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e17;
+    --surface: #131926;
+    --surface2: #1a2235;
+    --border: #2a3550;
+    --text: #e2e8f0;
+    --text-dim: #7a8ba8;
+    --accent: #22d3ee;
+    --accent2: #a78bfa;
+    --accent3: #f472b6;
+    --positive: #34d399;
+    --negative: #f87171;
+    --bar-bg: #1e293b;
+    --warning: #fbbf24;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans KR', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  .grain {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 256px;
+  }
+
+  .container {
+    position: relative; z-index: 1;
+    max-width: 920px; margin: 0 auto; padding: 40px 24px;
+  }
+
+  header { text-align: center; margin-bottom: 48px; }
+
+  header h1 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 2rem; font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 8px;
+  }
+
+  header p {
+    color: var(--text-dim); font-size: 0.95rem; font-weight: 300; line-height: 1.6;
+  }
+
+  header .tag {
+    display: inline-block; margin-top: 12px;
+    padding: 4px 14px; border-radius: 20px;
+    background: rgba(34,211,238,0.08); border: 1px solid rgba(34,211,238,0.2);
+    font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--accent);
+  }
+
+  .section {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px; margin-bottom: 24px;
+    transition: border-color 0.3s;
+  }
+
+  .section:hover { border-color: rgba(34,211,238,0.3); }
+
+  .section-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem; font-weight: 600;
+    color: var(--accent); text-transform: uppercase;
+    letter-spacing: 1.5px; margin-bottom: 20px;
+  }
+
+  /* Model Selector */
+  .model-grid {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+
+  .model-option {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 14px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface2);
+    cursor: pointer; transition: all 0.2s; position: relative;
+  }
+
+  .model-option:hover { border-color: rgba(34,211,238,0.4); }
+
+  .model-option.selected {
+    border-color: var(--accent);
+    background: rgba(34,211,238,0.06);
+    box-shadow: 0 0 0 1px rgba(34,211,238,0.15);
+  }
+
+  .model-option.cached .model-cache-badge {
+    display: inline-flex;
+  }
+
+  .model-radio {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid var(--border); flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color 0.2s;
+  }
+
+  .model-option.selected .model-radio {
+    border-color: var(--accent);
+  }
+
+  .model-option.selected .model-radio::after {
+    content: ''; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .model-info { flex: 1; min-width: 0; }
+
+  .model-name {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85rem; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .model-meta {
+    display: flex; gap: 8px; align-items: center; margin-top: 3px;
+    flex-wrap: wrap;
+  }
+
+  .model-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem; padding: 2px 7px; border-radius: 4px;
+    background: rgba(167,139,250,0.1); color: var(--accent2);
+    border: 1px solid rgba(167,139,250,0.2);
+  }
+
+  .model-badge.size {
+    background: rgba(244,114,182,0.1); color: var(--accent3);
+    border-color: rgba(244,114,182,0.2);
+  }
+
+  .model-badge.lang {
+    background: rgba(52,211,153,0.1); color: var(--positive);
+    border-color: rgba(52,211,153,0.2);
+  }
+
+  .model-cache-badge {
+    display: none; align-items: center; gap: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem; padding: 2px 7px; border-radius: 4px;
+    background: rgba(34,211,238,0.1); color: var(--accent);
+    border: 1px solid rgba(34,211,238,0.2);
+  }
+
+  .model-desc {
+    font-size: 0.73rem; color: var(--text-dim); margin-top: 3px;
+  }
+
+  /* Query */
+  .query-row {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+
+  .query-row input {
+    flex: 1; min-width: 120px;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 16px;
+    color: var(--text); font-size: 1rem;
+    font-family: 'JetBrains Mono', monospace;
+    outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+  }
+
+  .query-row input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(34,211,238,0.1);
+  }
+
+  .query-row input::placeholder { color: var(--text-dim); opacity: 0.5; }
+
+  .op {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.4rem; font-weight: 700;
+    width: 36px; text-align: center; flex-shrink: 0;
+  }
+
+  .op.minus { color: var(--negative); }
+  .op.plus { color: var(--positive); }
+  .op.eq { color: var(--accent2); }
+
+  /* Chips */
+  .chip-input-wrap {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 14px;
+    min-height: 48px; cursor: text; transition: border-color 0.2s;
+  }
+
+  .chip-input-wrap:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(34,211,238,0.1);
+  }
+
+  .chip {
+    display: flex; align-items: center; gap: 6px;
+    background: rgba(167,139,250,0.12);
+    border: 1px solid rgba(167,139,250,0.25);
+    border-radius: 8px; padding: 5px 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85rem; color: var(--accent2);
+    animation: chipIn 0.2s ease;
+  }
+
+  @keyframes chipIn {
+    from { opacity: 0; transform: scale(0.8); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  .chip button {
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; font-size: 1rem; line-height: 1;
+    padding: 0 2px; transition: color 0.15s;
+  }
+
+  .chip button:hover { color: var(--negative); }
+
+  #targetInput {
+    border: none; background: none; outline: none;
+    color: var(--text); font-family: 'JetBrains Mono', monospace;
+    font-size: 0.95rem; flex: 1; min-width: 100px;
+  }
+
+  #targetInput::placeholder { color: var(--text-dim); opacity: 0.4; }
+
+  .hint {
+    color: var(--text-dim); font-size: 0.78rem; margin-top: 10px; font-style: italic;
+  }
+
+  .actions {
+    display: flex; gap: 12px; align-items: center; margin-top: 8px; flex-wrap: wrap;
+  }
+
+  .btn-run {
+    background: linear-gradient(135deg, var(--accent), #06b6d4);
+    color: var(--bg); border: none; border-radius: 10px;
+    padding: 13px 32px; font-size: 0.95rem; font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+    cursor: pointer; transition: transform 0.15s, box-shadow 0.2s;
+    letter-spacing: 0.5px;
+  }
+
+  .btn-run:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 24px rgba(34,211,238,0.3);
+  }
+
+  .btn-run:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-example {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 18px;
+    color: var(--text-dim); font-size: 0.82rem;
+    font-family: 'JetBrains Mono', monospace;
+    cursor: pointer; transition: all 0.2s;
+  }
+
+  .btn-example:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  /* Status */
+  .status-bar {
+    margin-top: 16px; padding: 12px 16px;
+    background: var(--surface2); border-radius: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem; color: var(--text-dim);
+    display: none; align-items: center; gap: 10px;
+  }
+
+  .status-bar.visible { display: flex; }
+
+  .spinner {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid var(--border); border-top-color: var(--accent);
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .progress-track {
+    flex: 1; height: 4px; background: var(--border);
+    border-radius: 2px; overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 2px; transition: width 0.3s;
+  }
+
+  /* Results */
+  .results-section { display: none; }
+  .results-section.visible { display: block; }
+
+  .formula-display {
+    text-align: center; padding: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.1rem; margin-bottom: 24px;
+    background: var(--surface2); border-radius: 10px;
+  }
+
+  .formula-display .word-a { color: var(--accent); }
+  .formula-display .word-b { color: var(--negative); }
+  .formula-display .word-c { color: var(--positive); }
+
+  .model-used-tag {
+    display: inline-block; margin-top: 8px;
+    font-size: 0.72rem; color: var(--text-dim);
+    background: var(--surface); padding: 3px 10px; border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+
+  .result-item {
+    display: flex; align-items: center; gap: 14px;
+    margin-bottom: 10px;
+    animation: slideIn 0.4s ease forwards; opacity: 0;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-20px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .result-rank {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem; color: var(--text-dim);
+    width: 28px; text-align: right; flex-shrink: 0;
+  }
+
+  .result-word {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.95rem; font-weight: 600;
+    width: 120px; flex-shrink: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .result-bar-wrap {
+    flex: 1; height: 32px;
+    background: var(--bar-bg); border-radius: 8px;
+    overflow: hidden; position: relative;
+  }
+
+  .result-bar {
+    height: 100%; border-radius: 8px;
+    transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+    width: 0%;
+  }
+
+  .result-score {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem; font-weight: 600;
+    width: 64px; text-align: right; flex-shrink: 0;
+  }
+
+  .footer-note {
+    text-align: center; margin-top: 40px;
+    color: var(--text-dim); font-size: 0.78rem; line-height: 1.7;
+  }
+
+  .footer-note code {
+    background: var(--surface2); padding: 2px 8px; border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace; font-size: 0.75rem;
+  }
+
+  @media (max-width: 600px) {
+    header h1 { font-size: 1.4rem; }
+    .query-row { gap: 8px; }
+    .query-row input { min-width: 80px; padding: 10px 12px; font-size: 0.9rem; }
+    .op { font-size: 1.1rem; width: 24px; }
+    .result-word { width: 80px; font-size: 0.82rem; }
+    .section { padding: 20px 16px; }
+    .model-name { font-size: 0.78rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="grain"></div>
+
+<div class="container">
+  <header>
+    <h1>Word Embedding Arithmetic</h1>
+    <p>단어 벡터의 연산을 직접 실험해보세요<br>
+       <strong>A − B + C</strong> 의 결과가 어떤 단어와 가장 유사한지 확인합니다</p>
+    <span class="tag">Transformers.js · In-Browser Inference · CPU / WebAssembly</span>
+  </header>
+
+  <!-- Model Selector -->
+  <div class="section">
+    <div class="section-title">🧠 Model Selection</div>
+    <div class="model-grid" id="modelGrid"></div>
+    <p class="hint" style="margin-top:14px">모델 선택 시 최초 1회 다운로드 · 이후 브라우저 캐시 사용</p>
+  </div>
+
+  <!-- Query Section -->
+  <div class="section">
+    <div class="section-title">⚡ Query: A − B + C</div>
+    <div class="query-row">
+      <input type="text" id="wordA" placeholder="A" value="queen" spellcheck="false">
+      <span class="op minus">−</span>
+      <input type="text" id="wordB" placeholder="B" value="woman" spellcheck="false">
+      <span class="op plus">+</span>
+      <input type="text" id="wordC" placeholder="C" value="man" spellcheck="false">
+      <span class="op eq">=</span>
+      <span style="color:var(--text-dim); font-family:'JetBrains Mono',monospace; font-size:0.9rem;">?</span>
+    </div>
+  </div>
+
+  <!-- Targets Section -->
+  <div class="section">
+    <div class="section-title">🎯 Target Words (최대 10개)</div>
+    <div class="chip-input-wrap" id="chipWrap">
+      <input type="text" id="targetInput" placeholder="단어 입력 후 Enter" spellcheck="false">
+    </div>
+    <p class="hint">Enter 또는 쉼표(,)로 단어 추가 · 최대 10개</p>
+
+    <div class="actions">
+      <button class="btn-run" id="btnRun" onclick="window._runCompute()">▶ Compute</button>
+      <button class="btn-example" onclick="window._loadExample1()">예시 1: king analogy</button>
+      <button class="btn-example" onclick="window._loadExample2()">예시 2: capitals</button>
+      <button class="btn-example" onclick="window._loadExample3()">예시 3: 한국어</button>
+    </div>
+
+    <div class="status-bar" id="statusBar">
+      <div class="spinner" id="spinner"></div>
+      <span id="statusText">모델 로딩 중...</span>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+  </div>
+
+  <!-- Results Section -->
+  <div class="section results-section" id="resultsSection">
+    <div class="section-title">📊 Cosine Similarity Results</div>
+    <div class="formula-display" id="formulaDisplay"></div>
+    <div id="resultsContainer"></div>
+  </div>
+
+  <div class="footer-note">
+    모든 연산은 브라우저에서 로컬로 수행됩니다 (CPU / WebAssembly)<br>
+    Powered by <code>@xenova/transformers</code>
+  </div>
+</div>
+
+<script type="module">
+  import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2';
+
+  env.allowLocalModels = false;
+
+  // ─── Model Registry ───
+  const MODELS = [
+    {
+      id: 'all-MiniLM-L6-v2',
+      hf: 'Xenova/all-MiniLM-L6-v2',
+      name: 'all-MiniLM-L6-v2',
+      size: '~23MB', dim: 384, lang: 'EN',
+      desc: '가볍고 빠름. 영어 범용 임베딩의 기본 선택'
+    },
+    {
+      id: 'all-mpnet-base-v2',
+      hf: 'Xenova/all-mpnet-base-v2',
+      name: 'all-mpnet-base-v2',
+      size: '~110MB', dim: 768, lang: 'EN',
+      desc: '영어 최고 성능. MPNet 기반, 더 정확한 유사도'
+    },
+    {
+      id: 'paraphrase-MiniLM-L6-v2',
+      hf: 'Xenova/paraphrase-MiniLM-L6-v2',
+      name: 'paraphrase-MiniLM-L6-v2',
+      size: '~23MB', dim: 384, lang: 'EN',
+      desc: '패러프레이즈 탐지에 최적화. 의미 유사성 판별'
+    },
+    {
+      id: 'multi-qa-MiniLM-L6-cos-v1',
+      hf: 'Xenova/multi-qa-MiniLM-L6-cos-v1',
+      name: 'multi-qa-MiniLM-L6-cos-v1',
+      size: '~23MB', dim: 384, lang: 'EN',
+      desc: 'QA/검색에 최적화. 질문-답변 매칭용'
+    },
+    {
+      id: 'multi-qa-mpnet-base-cos-v1',
+      hf: 'Xenova/multi-qa-mpnet-base-cos-v1',
+      name: 'multi-qa-mpnet-base-cos-v1',
+      size: '~110MB', dim: 768, lang: 'EN',
+      desc: 'QA/검색 고성능 버전. MPNet 기반'
+    },
+    {
+      id: 'paraphrase-multilingual-MiniLM-L12-v2',
+      hf: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2',
+      name: 'paraphrase-multilingual-MiniLM-L12-v2',
+      size: '~120MB', dim: 384, lang: '50+ langs',
+      desc: '다국어 지원! 한국어/영어 혼합 실험에 적합'
+    },
+    {
+      id: 'distilbert-base-nli-stsb-mean-tokens',
+      hf: 'Xenova/distilbert-base-nli-stsb-mean-tokens',
+      name: 'distilbert-base-nli-stsb-mean-tokens',
+      size: '~67MB', dim: 768, lang: 'EN',
+      desc: 'DistilBERT 기반. NLI+STS-B로 학습된 클래식 모델'
+    },
+    {
+      id: 'distilbert-base-nli-mean-tokens',
+      hf: 'Xenova/distilbert-base-nli-mean-tokens',
+      name: 'distilbert-base-nli-mean-tokens',
+      size: '~67MB', dim: 768, lang: 'EN',
+      desc: 'DistilBERT NLI 버전. STS-B 없이 NLI만으로 학습'
+    },
+    {
+      id: 'bge-base-en-v1.5',
+      hf: 'Xenova/bge-base-en-v1.5',
+      name: 'BAAI/bge-base-en-v1.5',
+      size: '~110MB', dim: 768, lang: 'EN',
+      desc: 'BAAI BGE 시리즈. MTEB 벤치마크 상위권 모델'
+    },
+    {
+      id: 'LaBSE',
+      hf: 'Xenova/LaBSE',
+      name: 'LaBSE',
+      size: '~175MB', dim: 768, lang: '109 langs',
+      desc: 'Language-Agnostic BERT. 109개 언어 크로스링구얼'
+    },
+  ];
+
+  let selectedModelId = 'all-MiniLM-L6-v2';
+  let loadedModels = {}; // cache: modelId -> extractor
+  let isLoading = false;
+
+  // ─── Build Model Selector UI ───
+  function buildModelGrid() {
+    const grid = document.getElementById('modelGrid');
+    grid.innerHTML = '';
+    MODELS.forEach(m => {
+      const div = document.createElement('div');
+      div.className = `model-option${m.id === selectedModelId ? ' selected' : ''}`;
+      div.dataset.id = m.id;
+
+      const isMultilingual = m.lang !== 'EN';
+      const langClass = isMultilingual ? 'lang' : '';
+
+      div.innerHTML = `
+        <div class="model-radio"></div>
+        <div class="model-info">
+          <div class="model-name">${m.name}</div>
+          <div class="model-meta">
+            <span class="model-badge">${m.dim}d</span>
+            <span class="model-badge size">${m.size}</span>
+            <span class="model-badge ${langClass}">${m.lang}</span>
+            <span class="model-cache-badge">✓ cached</span>
+          </div>
+          <div class="model-desc">${m.desc}</div>
+        </div>
+      `;
+
+      div.addEventListener('click', () => selectModel(m.id));
+      grid.appendChild(div);
+
+      // Check if cached
+      if (loadedModels[m.id]) {
+        div.classList.add('cached');
+      }
+    });
+  }
+
+  function selectModel(id) {
+    selectedModelId = id;
+    document.querySelectorAll('.model-option').forEach(el => {
+      el.classList.toggle('selected', el.dataset.id === id);
+    });
+  }
+
+  function markCached(id) {
+    const el = document.querySelector(`.model-option[data-id="${id}"]`);
+    if (el) el.classList.add('cached');
+  }
+
+  buildModelGrid();
+
+  // ─── Chip (tag) input logic ───
+  const chipWrap = document.getElementById('chipWrap');
+  const targetInput = document.getElementById('targetInput');
+  let chips = ['king', 'queen', 'monarch', 'princess', 'royal', 'empress', 'dog', 'car', 'computer'];
+
+  function renderChips() {
+    chipWrap.querySelectorAll('.chip').forEach(c => c.remove());
+    chips.forEach((word, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.innerHTML = `${word}<button onclick="window._removeChip(${i})">×</button>`;
+      chipWrap.insertBefore(chip, targetInput);
+    });
+  }
+
+  window._removeChip = function(index) {
+    chips.splice(index, 1);
+    renderChips();
+  };
+
+  function addChip(text) {
+    const word = text.trim();
+    if (!word || chips.includes(word) || chips.length >= 10) return;
+    chips.push(word);
+    renderChips();
+  }
+
+  targetInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      addChip(targetInput.value);
+      targetInput.value = '';
+    }
+    if (e.key === 'Backspace' && !targetInput.value && chips.length) {
+      chips.pop();
+      renderChips();
+    }
+  });
+
+  targetInput.addEventListener('input', () => {
+    if (targetInput.value.includes(',')) {
+      targetInput.value.split(',').forEach(p => addChip(p));
+      targetInput.value = '';
+    }
+  });
+
+  chipWrap.addEventListener('click', () => targetInput.focus());
+  renderChips();
+
+  // ─── Status ───
+  function showStatus(text, progress) {
+    const bar = document.getElementById('statusBar');
+    bar.classList.add('visible');
+    document.getElementById('statusText').textContent = text;
+    if (progress !== undefined) {
+      document.getElementById('progressFill').style.width = progress + '%';
+    }
+  }
+
+  function hideStatus() {
+    document.getElementById('statusBar').classList.remove('visible');
+  }
+
+  // ─── Model loading ───
+  async function getExtractor(modelId) {
+    if (loadedModels[modelId]) return loadedModels[modelId];
+    if (isLoading) return null;
+    isLoading = true;
+
+    const model = MODELS.find(m => m.id === modelId);
+    const hfName = model ? model.hf : `Xenova/${modelId}`;
+
+    showStatus(`${model.name} 다운로드 중... (${model.size})`, 0);
+
+    const ext = await pipeline('feature-extraction', hfName, {
+      progress_callback: (p) => {
+        if (p.status === 'progress' && p.progress) {
+          const pct = Math.round(p.progress);
+          showStatus(`${model.name} 다운로드 중... ${pct}%`, pct);
+        } else if (p.status === 'ready') {
+          showStatus(`${model.name} 로드 완료!`, 100);
+        }
+      }
+    });
+
+    loadedModels[modelId] = ext;
+    markCached(modelId);
+    isLoading = false;
+    showStatus('모델 준비 완료 ✓', 100);
+    setTimeout(hideStatus, 1200);
+    return ext;
+  }
+
+  // ─── Embedding + math ───
+  function cosineSim(a, b) {
+    let dot = 0, na = 0, nb = 0;
+    for (let i = 0; i < a.length; i++) {
+      dot += a[i] * b[i];
+      na += a[i] * a[i];
+      nb += b[i] * b[i];
+    }
+    return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-8);
+  }
+
+  function vecOp(a, b, c) {
+    const result = new Float32Array(a.length);
+    for (let i = 0; i < a.length; i++) result[i] = a[i] - b[i] + c[i];
+    let norm = 0;
+    for (let i = 0; i < result.length; i++) norm += result[i] * result[i];
+    norm = Math.sqrt(norm) + 1e-8;
+    for (let i = 0; i < result.length; i++) result[i] /= norm;
+    return result;
+  }
+
+  async function encode(ext, text) {
+    const output = await ext(text, { pooling: 'mean', normalize: true });
+    return output.data;
+  }
+
+  // ─── Main compute ───
+  window._runCompute = async function() {
+    const wordA = document.getElementById('wordA').value.trim();
+    const wordB = document.getElementById('wordB').value.trim();
+    const wordC = document.getElementById('wordC').value.trim();
+
+    if (!wordA || !wordB || !wordC) {
+      alert('A, B, C 세 단어를 모두 입력하세요.');
+      return;
+    }
+    if (chips.length === 0) {
+      alert('Target 단어를 하나 이상 추가하세요.');
+      return;
+    }
+
+    const btn = document.getElementById('btnRun');
+    btn.disabled = true;
+    btn.textContent = '⏳ Computing...';
+
+    try {
+      const ext = await getExtractor(selectedModelId);
+      if (!ext) { btn.disabled = false; btn.textContent = '▶ Compute'; return; }
+
+      const model = MODELS.find(m => m.id === selectedModelId);
+
+      showStatus('임베딩 계산 중...', 10);
+      const embA = await encode(ext, wordA);
+      showStatus(`"${wordA}" done`, 25);
+      const embB = await encode(ext, wordB);
+      showStatus(`"${wordB}" done`, 40);
+      const embC = await encode(ext, wordC);
+      showStatus(`"${wordC}" done`, 55);
+
+      const queryVec = vecOp(embA, embB, embC);
+      showStatus('쿼리 벡터 연산 완료', 65);
+
+      const results = [];
+      for (let i = 0; i < chips.length; i++) {
+        const embT = await encode(ext, chips[i]);
+        results.push({ word: chips[i], score: cosineSim(queryVec, embT) });
+        showStatus(`"${chips[i]}" (${i+1}/${chips.length})`, 65 + ((i+1)/chips.length)*30);
+      }
+
+      results.sort((a, b) => b.score - a.score);
+      showStatus('완료! ✓', 100);
+      setTimeout(hideStatus, 1200);
+
+      displayResults(wordA, wordB, wordC, results, model);
+    } catch (err) {
+      console.error(err);
+      showStatus('오류: ' + err.message, 0);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '▶ Compute';
+    }
+  };
+
+  // ─── Display results ───
+  function displayResults(a, b, c, results, model) {
+    const section = document.getElementById('resultsSection');
+    section.classList.add('visible');
+
+    document.getElementById('formulaDisplay').innerHTML =
+      `<span class="word-a">${a}</span> <span style="color:var(--negative)">−</span> ` +
+      `<span class="word-b">${b}</span> <span style="color:var(--positive)">+</span> ` +
+      `<span class="word-c">${c}</span> <span style="color:var(--accent2)">=</span> <span style="color:var(--text-dim)">?</span>` +
+      `<br><span class="model-used-tag">model: ${model.name} (${model.dim}d)</span>`;
+
+    const container = document.getElementById('resultsContainer');
+    container.innerHTML = '';
+
+    const maxScore = Math.max(...results.map(r => Math.abs(r.score)));
+
+    results.forEach((r, i) => {
+      const item = document.createElement('div');
+      item.className = 'result-item';
+      item.style.animationDelay = `${i * 0.07}s`;
+
+      const barPct = Math.max(0, (r.score / (maxScore || 1)) * 100);
+      const barColor = r.score >= 0.5
+        ? `linear-gradient(90deg, rgba(34,211,238,0.7), rgba(167,139,250,0.7))`
+        : r.score >= 0.3
+          ? `linear-gradient(90deg, rgba(34,211,238,0.4), rgba(167,139,250,0.4))`
+          : `linear-gradient(90deg, rgba(122,139,168,0.3), rgba(122,139,168,0.2))`;
+
+      item.innerHTML = `
+        <span class="result-rank">#${i + 1}</span>
+        <span class="result-word">${r.word}</span>
+        <div class="result-bar-wrap">
+          <div class="result-bar" style="background:${barColor}"></div>
+        </div>
+        <span class="result-score">${r.score.toFixed(4)}</span>
+      `;
+
+      container.appendChild(item);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          item.querySelector('.result-bar').style.width = Math.max(2, barPct) + '%';
+        });
+      });
+    });
+
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // ─── Examples ───
+  window._loadExample1 = function() {
+    document.getElementById('wordA').value = 'queen';
+    document.getElementById('wordB').value = 'woman';
+    document.getElementById('wordC').value = 'man';
+    chips = ['king', 'queen', 'monarch', 'princess', 'royal', 'empress', 'dog', 'car', 'computer'];
+    renderChips();
+  };
+
+  window._loadExample2 = function() {
+    document.getElementById('wordA').value = 'Paris';
+    document.getElementById('wordB').value = 'France';
+    document.getElementById('wordC').value = 'Germany';
+    chips = ['Berlin', 'Munich', 'Hamburg', 'London', 'Rome', 'Madrid', 'Tokyo', 'Seoul', 'Paris'];
+    renderChips();
+  };
+
+  window._loadExample3 = function() {
+    // Switch to multilingual model
+    selectModel('paraphrase-multilingual-MiniLM-L12-v2');
+    document.getElementById('wordA').value = '왕비';
+    document.getElementById('wordB').value = '여자';
+    document.getElementById('wordC').value = '남자';
+    chips = ['왕', '왕비', '공주', '황제', '여왕', '대통령', '강아지', '자동차', '컴퓨터'];
+    renderChips();
+  };
+</script>
+
+</body>
+</html>
